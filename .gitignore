@@ -1,0 +1,17 @@
+node_modules/
+dist/
+
+# Your data: projects, reports, agent memory, queues
+data/
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Logs, backups, scratch
+*.log
+*.bak*
+*.backup-*
+tmp_*

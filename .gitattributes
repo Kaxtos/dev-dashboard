@@ -1,0 +1,6 @@
+# Keep line endings consistent on every system
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jpg binary
+*.png binary
+*.gif binary
