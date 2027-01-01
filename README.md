@@ -86,9 +86,9 @@ board fills in automatically only from Claude Code sessions.
 
 ## Windows, macOS and Linux
 
-The dashboard was built and tested on Windows. The start script and the code that starts and
-stops projects are written for macOS and Linux too, but that part has not been tested yet.
-If something does not work there, please open an issue.
+The dashboard was built and is used daily on Windows. The automated tests, which start the
+server and launch and stop a project, also pass on macOS and Linux on every change. It has not
+yet had day-to-day use on those systems, so if something misbehaves there, please open an issue.
 
 ## Where things are kept
 
