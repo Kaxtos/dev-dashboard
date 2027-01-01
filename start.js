@@ -71,6 +71,18 @@ function npm(args, label) {
   if (result.status !== 0) fail([`"npm ${args.join(' ')}" did not finish. The messages above say why.`]);
 }
 
+// The built-in terminal is compiled during the install on Linux. Without these tools the
+// install stops halfway with a long compiler log, so say what is missing before it starts.
+function missingLinuxBuildTools() {
+  if (process.platform !== 'linux') return [];
+  const has = cmd => { try { return spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0; } catch { return false; } };
+  const missing = [];
+  if (!has('make')) missing.push('make');
+  if (!['c++', 'g++', 'clang++'].some(has)) missing.push('a C++ compiler');
+  if (!['python3', 'python'].some(has)) missing.push('Python');
+  return missing;
+}
+
 // Newest change under a folder, so the page is rebuilt only when its source changed
 function newestIn(dir) {
   let newest = 0;
@@ -128,6 +140,17 @@ async function main() {
   }
 
   if (!existsSync(path.join(ROOT, 'node_modules', 'vite')) || !existsSync(path.join(ROOT, 'node_modules', 'express'))) {
+    const missing = missingLinuxBuildTools();
+    if (missing.length) {
+      fail([
+        `The dashboard cannot be installed yet: ${missing.join(', ').replace(/, ([^,]*)$/, ' and $1')} ${missing.length === 1 ? 'is' : 'are'} not installed.`,
+        'Its built-in terminal is compiled on the first start and needs them.',
+        'On Debian or Ubuntu:   sudo apt install build-essential python3',
+        'On Fedora:             sudo dnf install make gcc-c++ python3',
+        'On Arch:               sudo pacman -S base-devel python',
+        'Then run "npm start" again.',
+      ]);
+    }
     npm(['install'], 'First run: installing what the dashboard needs. This takes a minute or two...');
   } else if (packagesAreStale()) {
     npm(['install'], 'The dashboard was updated: installing the new versions of what it needs...');
