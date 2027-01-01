@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync } = require('fs');
+const { mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, realpathSync } = require('fs');
 const path = require('path');
 const { startServer, waitFor } = require('./helpers/server');
 
@@ -178,7 +178,8 @@ test('the Build chat runs Grok, keeps the request off the command line, and resp
 
   assert.ok(first.call.prompt.endsWith(request), 'the request arrives on stdin, unchanged');
   assert.ok(!first.call.args.join(' ').includes('title blue'), 'and is not on the command line');
-  assert.equal(path.resolve(first.call.cwd), path.resolve(siteDir), 'Grok runs in the project folder');
+  // realpath: on macOS the temporary folder is reached through a link (/var -> /private/var)
+  assert.equal(realpathSync(first.call.cwd), realpathSync(siteDir), 'Grok runs in the project folder');
   assert.deepEqual(first.call.args, ['--output-format', 'streaming-json', '--permission-mode', 'acceptEdits', '-p']);
 
   // The second message continues the same Grok session
