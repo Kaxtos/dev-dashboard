@@ -160,13 +160,15 @@ test('a launched project stays on this computer unless sharing is switched on', 
 
   async function launchAndReadFlags() {
     assert.equal((await server.api('/api/projects/demo-site/launch', { method: 'POST' })).status, 200);
+    let last = null;
     const running = await waitFor(async () => {
       const { json } = await server.api('/api/projects/demo-site/logs');
+      if (json.logs.length || !last) last = json; // kept for the failure message below
       const text = JSON.stringify(json.logs);
       const flags = /FLAGS=(\[.*?\])/.exec(text.replace(/\\"/g, '"'));
       return flags && json.status === 'running' ? JSON.parse(flags[1]) : null;
     });
-    assert.ok(running, `the project started\n${server.output()}`);
+    assert.ok(running, `the project did not start. What it printed: ${JSON.stringify(last)}\n${server.output()}`);
     const card = (await server.api('/api/projects')).json.find(p => p.id === 'demo-site');
     await server.api('/api/projects/demo-site/stop', { method: 'POST' });
     await waitFor(async () => !(await server.api('/api/projects')).json.find(p => p.id === 'demo-site').running, 15000);
