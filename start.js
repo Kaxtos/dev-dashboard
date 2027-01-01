@@ -103,8 +103,8 @@ async function main() {
   console.log('\n  StreamlineCY Dev Dashboard\n');
 
   const major = Number(process.versions.node.split('.')[0]);
-  if (major < 18) {
-    fail([`This needs Node.js 18 or newer. You have ${process.versions.node}.`, 'Download the current version from https://nodejs.org, install it, and run this again.']);
+  if (major < 20) {
+    fail([`This needs Node.js 20 or newer. You have ${process.versions.node}.`, 'Download the current version from https://nodejs.org, install it, and run this again.']);
   }
 
   const { ui, api } = ports();

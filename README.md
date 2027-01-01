@@ -25,7 +25,7 @@ it, and see the page update. You can switch the preview between desktop, tablet 
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 18 or newer, and a Claude or ChatGPT subscription.
+You need [Node.js](https://nodejs.org) 20 or newer, and a Claude or ChatGPT subscription.
 On Linux you also need Python, `make` and a C++ compiler (on Debian or Ubuntu:
 `sudo apt install build-essential python3`), because the built-in terminal is compiled during
 the first start.
@@ -110,6 +110,9 @@ If something does not work there, please open an issue.
 ## For developers
 
 `npm run dev` runs the server and the page with live reload. `npm run build` builds the page.
+`npm test` runs the tests. They start the real server in a sandbox with its own temporary home
+folder, so they never touch your own dashboard, settings or installed agents. The same tests
+run on Windows, macOS and Linux for every push and pull request.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

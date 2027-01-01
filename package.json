@@ -4,7 +4,8 @@
   "scripts": {
     "start": "node start.js",
     "dev": "concurrently \"node server.js\" \"vite\"",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
@@ -36,7 +37,7 @@
   "license": "MIT",
   "author": "StreamlineCY",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "overrides": {
     "@cypress/request": "^4.0.1",

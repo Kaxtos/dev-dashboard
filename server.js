@@ -1968,7 +1968,11 @@ app.delete('/api/agents/uninstall/:id', (req, res) => {
   // Deleting is final, so a folder is removed without asking only when it holds exactly what
   // the dashboard installed. Anything else needs ?force=1, which the page sends after asking.
   const tpl = agentTemplates.find(t => t.id === req.params.id);
-  const changed = tpl ? homes.filter(h => foreignSkillFiles(tpl, h).length > 0).map(h => path.join(h.dir, tpl.id)) : dirs;
+  // "Changed" also covers extra files in the folder, such as the backup of a replaced skill.
+  const holdsOnlyOurs = h => {
+    try { return readdirSync(path.join(h.dir, tpl.id)).every(name => name in skillFiles(tpl, h.cli)); } catch { return false; }
+  };
+  const changed = tpl ? homes.filter(h => foreignSkillFiles(tpl, h).length > 0 || !holdsOnlyOurs(h)).map(h => path.join(h.dir, tpl.id)) : dirs;
   if (changed.length && req.query.force !== '1') {
     return res.status(409).json({
       error: 'skill_changed',
