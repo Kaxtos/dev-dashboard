@@ -1,7 +1,7 @@
 # StreamlineCY Dev Dashboard
 
 One page for all your coding projects. Start and stop them with a click, open them in your
-browser, and put an AI coding assistant (Claude Code or Codex) to work on any of them, all
+browser, and put an AI coding assistant (Claude Code, Codex or Grok Build) to work on any of them, all
 from a dashboard that runs on your own computer.
 
 ![Setting up the dashboard, adding five projects, launching one and browsing the agents](docs/demo.gif)
@@ -10,9 +10,9 @@ from a dashboard that runs on your own computer.
 
 - **Every project gets a card.** Launch it, stop it, open it in the browser, open it in VS Code.
 - **Chat next to a live preview.** Ask for a change, see it appear in the page beside the chat.
-- **Your assistant is one click away.** Each card opens Claude Code or Codex in that project, in a terminal inside the page.
+- **Your assistant is one click away.** Each card opens Claude Code, Codex or Grok in that project, in a terminal inside the page.
 - **Ready-made agents.** Install a code reviewer, a blog writer, a bug detective and more, then give them tasks.
-- **It uses the subscription you already have.** You sign in to Claude or ChatGPT yourself. No API key is needed.
+- **It uses the subscription you already have.** You sign in to Claude, ChatGPT or Grok yourself. No API key is needed.
 - **Free and local.** Nothing is uploaded. Your projects and settings stay on your computer.
 
 ## Build view: chat next to your site
@@ -25,7 +25,7 @@ it, and see the page update. You can switch the preview between desktop, tablet 
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 24 or newer, and a Claude or ChatGPT subscription.
+You need [Node.js](https://nodejs.org) 24 or newer, and a Claude, ChatGPT or Grok subscription.
 On Linux you also need Python, `make` and a C++ compiler (on Debian or Ubuntu:
 `sudo apt install build-essential python3`), because the built-in terminal is compiled during
 the first start.
@@ -45,7 +45,7 @@ dashboard at http://localhost:4011. Keep the window you started it from open whi
 
 A short setup guide walks you through three steps:
 
-1. **Connect an assistant.** It checks for Claude Code and Codex, offers to install them, and opens their own sign-in. The dashboard never sees your password.
+1. **Connect an assistant.** It checks for Claude Code, Codex and Grok Build, offers to install them, and opens their own sign-in. The dashboard never sees your password.
 2. **Two choices.** Which assistant to use by default, and where new projects should be created.
 3. **Add your projects.** It lists the project folders it finds and works out how to start each one. Tick the ones you want.
 
@@ -61,7 +61,7 @@ optional API keys (each with a Test button), what agents are allowed to do, and 
 
 ![The Settings page](docs/settings.jpg)
 
-- **What agents are allowed to do.** By default an agent can create and edit files inside the project folder and nothing else. "Full access" lets Claude Code agents also run commands without asking. Leave it off unless you trust the project and the task.
+- **What agents are allowed to do.** By default an agent can create and edit files inside the project folder and nothing else. "Full access" lets Claude Code and Grok agents also run commands without asking. Leave it off unless you trust the project and the task.
 - **Network.** Two switches, both off at first. One lets other devices on your network open the projects you launch (for testing on a phone). The other lets you use the dashboard itself from your other devices, for example through Tailscale.
 - **Extras.** Three bigger features are off until you switch them on: Daily reports (an AI manager reviews all your projects twice a day), Social queue (draft and schedule social posts) and Telegram remote (control the dashboard from your phone). The Telegram bot obeys nobody until you send it the code shown in Settings, so only you can link it.
 - **API keys are optional.** A free Google or Groq key lets lighter agents run without using your assistant's allowance. A few agents (social posts, ads, email campaigns, images) need a key.
@@ -73,12 +73,12 @@ optional API keys (each with a Test button), what agents are allowed to do, and 
 An agent is a specialist with its own instructions. Press **Install**, then either type its
 name in an assistant session or give it a task from a project page.
 
-| | Claude Code | Codex |
-| --- | --- | --- |
-| Project instructions file | `CLAUDE.md` | `AGENTS.md` |
-| How you call an agent | `/agent-name` | `$agent-name` |
-| Where agents are installed | `~/.claude/skills/` | `~/.codex/skills/` |
-| Agent strength | each agent has its own Claude model | each agent's size sets Codex's effort (low, medium, high) |
+| | Claude Code | Codex | Grok Build |
+| --- | --- | --- | --- |
+| Project instructions file | `CLAUDE.md` | `AGENTS.md` | `AGENTS.md` |
+| How you call an agent | `/agent-name` | `$agent-name` | `/agent-name` |
+| Where agents are installed | `~/.claude/skills/` | `~/.codex/skills/` | `~/.grok/skills/` |
+| Agent strength | each agent has its own Claude model | each agent's size sets Codex's effort (low, medium, high) | Grok chooses its own model |
 
 Installing an agent adds it for every assistant found on the computer. If you already have
 your own skill with the same name, the dashboard asks before replacing or deleting it. The Features & Issues
@@ -96,7 +96,7 @@ yet had day-to-day use on those systems, so if something misbehaves there, pleas
 | --- | --- |
 | Your project list, reports, agent notes | `data/` in this folder (git-ignored) |
 | Settings and API keys | `~/.dev-dashboard/config.json` |
-| Installed agents | `~/.claude/skills/` and `~/.codex/skills/` |
+| Installed agents | `~/.claude/skills/`, `~/.codex/skills/` and `~/.grok/skills/` |
 
 ## If something goes wrong
 

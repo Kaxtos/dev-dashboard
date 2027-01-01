@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { TerminalView } from './TerminalDock'
 import ProjectPicker, { importProjects } from './ProjectPicker'
 
-type ToolId = 'claude' | 'codex'
+type ToolId = 'claude' | 'codex' | 'grok'
 
 interface ToolStatus {
   id: ToolId
@@ -34,10 +34,11 @@ interface Props {
   onToast: (msg: string, type?: 'success' | 'error') => void
 }
 
-const TOOL_ORDER: ToolId[] = ['claude', 'codex']
+const TOOL_ORDER: ToolId[] = ['claude', 'codex', 'grok']
 const TOOL_BLURB: Record<ToolId, string> = {
   claude: 'Anthropic’s coding assistant. Uses your Claude subscription.',
   codex: 'OpenAI’s coding assistant. Uses your ChatGPT subscription.',
+  grok: 'xAI’s coding assistant (Grok Build). Uses your Grok subscription.',
 }
 
 export default function SetupWizard({ onClose, onToast }: Props) {
@@ -264,7 +265,7 @@ export default function SetupWizard({ onClose, onToast }: Props) {
               <h2 className="text-xl font-bold text-white">Set up your dashboard</h2>
               <p className="text-sm text-slate-400 mt-1">
                 {step === 1
-                  ? 'Connect the AI assistant you already pay for. You can connect one or both.'
+                  ? 'Connect the AI assistant you already pay for. You can connect one or more.'
                   : step === 2 ? 'Two quick choices.'
                   : 'Last step: pick the projects to show on your dashboard. Nothing inside them is changed.'}
               </p>
@@ -284,7 +285,7 @@ export default function SetupWizard({ onClose, onToast }: Props) {
 
           {status && step === 1 && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{TOOL_ORDER.map(renderTool)}</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{TOOL_ORDER.map(renderTool)}</div>
 
               {terminal && (
                 <div className="rounded-xl border border-slate-700 overflow-hidden">

@@ -2,7 +2,8 @@ import { ReactNode, useCallback, useEffect, useState } from 'react'
 import { refreshAssistant } from '../useAssistant'
 import { refreshSettings } from '../useSettings'
 
-type ToolId = 'claude' | 'codex'
+type ToolId = 'claude' | 'codex' | 'grok'
+const TOOL_NAMES: Record<ToolId, string> = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok' }
 type KeyId = 'google' | 'groq' | 'anthropic' | 'telegram'
 type ExtraId = 'reports' | 'social' | 'telegram'
 type Tier = 'light' | 'medium' | 'heavy'
@@ -229,13 +230,13 @@ export default function SettingsPanel({ onClose, onOpenSetup, onEditDashboard, o
         {config && (
           <>
             <Section title="AI assistants" hint="The dashboard works through the assistant you are already signed in to. It never sees your password.">
-              {(['claude', 'codex'] as ToolId[]).map(id => {
+              {(Object.keys(TOOL_NAMES) as ToolId[]).map(id => {
                 const tool = tools?.[id]
                 const usable = !!tool?.signedIn
                 return (
                   <label key={id} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 ${config.defaultCli === id ? 'border-sky-600 bg-sky-950/30' : 'border-slate-700'} ${usable || config.defaultCli === id ? 'cursor-pointer' : 'opacity-60'}`}>
                     <input type="radio" name="defaultCli" checked={config.defaultCli === id} disabled={!usable && config.defaultCli !== id} onChange={() => save({ defaultCli: id }, `${tool?.name || id} is now the default`)} />
-                    <span className="text-sm text-slate-200">{id === 'claude' ? 'Claude Code' : 'Codex'}</span>
+                    <span className="text-sm text-slate-200">{TOOL_NAMES[id]}</span>
                     {config.defaultCli === id && <span className="text-[11px] text-sky-300">default</span>}
                     <span className={`ml-auto text-[11px] ${!tool ? 'text-slate-500' : tool.signedIn ? 'text-emerald-400' : 'text-amber-400'}`}>
                       {!tool ? 'Checking…' : tool.signedIn ? `✓ Connected${tool.version ? ` · v${tool.version}` : ''}` : tool.installed ? 'Not signed in' : 'Not installed'}
@@ -263,7 +264,7 @@ export default function SettingsPanel({ onClose, onOpenSetup, onEditDashboard, o
                 warn
                 onChange={next => save({ skipPermissions: next }, next ? 'Agents now have full access' : 'Agents are limited to editing files')}
                 label="Full access: let agents run commands without asking"
-                what="Off (recommended): an agent can create and edit files inside the project folder, and nothing else. On: with Claude Code it can also run any command on this computer without asking first. Only turn this on for projects and tasks you trust."
+                what="Off (recommended): an agent can create and edit files inside the project folder, and nothing else. On: with Claude Code or Grok it can also run any command on this computer without asking first. Only turn this on for projects and tasks you trust."
               />
             </Section>
 

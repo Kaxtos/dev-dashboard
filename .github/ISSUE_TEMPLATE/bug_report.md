@@ -17,7 +17,7 @@ labels: bug
 **Your setup**
 - System: (Windows 11, macOS 15, Ubuntu 24.04, ...)
 - Node version (`node -v`):
-- Assistant: (Claude Code, Codex, or both)
+- Assistant: (Claude Code, Codex, Grok)
 
 **Anything shown in the window you started the dashboard from**
 

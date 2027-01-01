@@ -24,7 +24,10 @@ function projectsRoot() {
 }
 const CLAUDE_SKILLS_DIR = path.join(os.homedir(), '.claude', 'skills');
 const CODEX_SKILLS_DIR = path.join(os.homedir(), '.codex', 'skills');
-const CLI_NAMES = { claude: 'Claude Code', codex: 'Codex' };
+const GROK_SKILLS_DIR = path.join(os.homedir(), '.grok', 'skills');
+const CLI_NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok' };
+// The value saved for the default assistant: a known id, Claude Code when it is anything else
+const knownCli = value => (Object.hasOwn(CLI_NAMES, value) ? value : 'claude');
 const agentTemplates = require('./agents-library');
 const { startBot, stopBot, sendImageToOwner, notifyOwner, newPairCode } = require('./telegram-bot');
 const { parseEnvFile, updateEnvContent } = require('./env-file');
@@ -358,14 +361,14 @@ function claudeCliOnce(model, system, userText, { cwd, onProc } = {}) {
   });
 }
 
-// Which coding CLI the user picked in setup: 'claude' (default) or 'codex'.
+// Which coding CLI the user picked in setup: 'claude' (default), 'codex' or 'grok'.
 function defaultCli() {
-  return loadStreamlineConfig().defaultCli === 'codex' ? 'codex' : 'claude';
+  return knownCli(loadStreamlineConfig().defaultCli);
 }
 
 // File each assistant reads its project instructions from.
 function instructionFile() {
-  return defaultCli() === 'codex' ? 'AGENTS.md' : 'CLAUDE.md';
+  return defaultCli() === 'claude' ? 'CLAUDE.md' : 'AGENTS.md'; // Codex and Grok both read AGENTS.md
 }
 
 // Codex has no per-agent model list like Claude's, so an agent's tier sets how hard Codex
@@ -422,9 +425,50 @@ function codexCliOnce(system, userText, { cwd, onProc, tier = 'heavy' } = {}) {
   });
 }
 
+// Grok chooses its own model and how hard to think, so an agent's size changes nothing here.
+function grokRoute(tier) {
+  return { provider: 'grok', model: 'Grok', useTools: true, tier };
+}
+
+// One prompt in, final text out, through `grok -p` on the user's Grok sign-in. The prompt is
+// read from stdin. Without --always-approve a headless Grok run refuses every step that needs
+// approval, so it cannot change files or run commands here.
+function grokCliOnce(system, userText, { cwd, onProc } = {}) {
+  const prompt = `${system}\n\n---\n\n${userText}\n\n---\n\nReply with your answer only. Do not run commands, do not read or write files, and do not ask questions.`;
+  return new Promise((resolve, reject) => {
+    const proc = spawn('grok', ['--output-format', 'json', '-p'], {
+      cwd: cwd || __dirname,
+      env: { ...process.env },
+      windowsHide: true,
+      shell: true,
+    });
+    if (onProc) onProc(proc);
+    let out = '', err = '';
+    proc.stdout.on('data', d => { out += d.toString(); });
+    proc.stderr.on('data', d => { err += d.toString(); });
+    proc.on('error', e => reject(new Error(`Grok CLI error: ${e.message}. Make sure the grok CLI is installed and signed in.`)));
+    proc.on('close', code => {
+      // The reply is one JSON object: { text, sessionId, ... }, or { type: "error", message }
+      let text = '', detail = '';
+      try {
+        const reply = JSON.parse(out.trim());
+        if (reply.type === 'error') detail = String(reply.message || '');
+        else text = String(reply.text || reply.result || '').trim();
+      } catch { if (code === 0) text = out.trim(); }
+      if (text) return resolve(text);
+      if (!detail) detail = (err.match(/error:.*$/im) || [err.trim().split('\n').pop() || ''])[0];
+      reject(new Error(`Grok CLI exited with code ${code}${detail ? `: ${detail}` : ''}`));
+    });
+    proc.stdin.on('error', () => {});
+    proc.stdin.write(prompt);
+    proc.stdin.end();
+  });
+}
+
 // Single-turn Anthropic call that honours the configured access mode.
 async function anthropicChat(model, system, userText, maxTokens = 4096, opts = {}) {
   if (anthropicMode() === 'cli' && defaultCli() === 'codex') return codexCliOnce(system, userText, { tier: /haiku/.test(model) ? 'light' : 'heavy', ...opts });
+  if (anthropicMode() === 'cli' && defaultCli() === 'grok') return grokCliOnce(system, userText, opts);
   if (anthropicMode() === 'cli') return claudeCliOnce(model, system, userText, opts);
   const { default: Anthropic } = require('@anthropic-ai/sdk');
   const client = new Anthropic({ apiKey: loadStreamlineConfig().anthropicApiKey });
@@ -838,9 +882,11 @@ function openClaudeTerminal(dir, initialPrompt, meta = {}) {
   try {
     // Sessions in a dashboard project are told to keep the Features & Issues board up to date
     const tracked = trackerApi?.projectForDir(dir) ? ` --append-system-prompt ${quoteArg(TRACKER_PROMPT)}` : '';
-    const command = defaultCli() === 'codex'
-      ? `codex${initialPrompt ? ` ${quoteArg(initialPrompt)}` : ''}`
-      : `claude${tracked}${initialPrompt ? ` ${quoteArg(initialPrompt)}` : ''}`;
+    // `codex "task"` and `grok "task"` open their own screen with that first request, as `claude "task"` does
+    const cli = defaultCli();
+    const command = cli === 'claude'
+      ? `claude${tracked}${initialPrompt ? ` ${quoteArg(initialPrompt)}` : ''}`
+      : `${cli}${initialPrompt ? ` ${quoteArg(initialPrompt)}` : ''}`;
     return createTerminal({ dir, title: meta.title, projectId: meta.projectId, command });
   } catch (err) {
     console.error('Failed to open Claude terminal:', err.message);
@@ -1679,6 +1725,7 @@ function updateMeetingRun(projectId, meetingId, runId, patch) {
 async function chatOnce(route, system, userText, maxTokens = 2000, opts = {}) {
   const cfg = loadStreamlineConfig();
   if (route.provider === 'codex') return codexCliOnce(system, userText, { ...opts, tier: route.tier });
+  if (route.provider === 'grok') return grokCliOnce(system, userText, opts);
   if (route.provider === 'anthropic') {
     return anthropicChat(route.model, system, userText, maxTokens, opts);
   }
@@ -1874,15 +1921,16 @@ app.get('/api/projects/:projectId/agents', (req, res) => {
 });
 
 // Agents are installed as skills for every assistant present on this machine, so they can be
-// used by name in Claude Code and in Codex.
+// used by name in Claude Code, in Codex and in Grok.
 function skillHomes() {
   const homes = [];
   if (defaultCli() === 'claude' || existsSync(path.join(os.homedir(), '.claude'))) homes.push({ cli: 'claude', dir: CLAUDE_SKILLS_DIR });
   if (defaultCli() === 'codex' || existsSync(path.join(os.homedir(), '.codex'))) homes.push({ cli: 'codex', dir: CODEX_SKILLS_DIR });
+  if (defaultCli() === 'grok' || existsSync(path.join(os.homedir(), '.grok'))) homes.push({ cli: 'grok', dir: GROK_SKILLS_DIR });
   return homes;
 }
 
-// Codex needs a name and description header to list a skill; the persona goes in the same file.
+// Codex and Grok read a name and description header to list a skill; the persona goes in the same file.
 function codexSkillFile(tpl) {
   return `---\nname: ${JSON.stringify(tpl.id)}\ndescription: ${JSON.stringify(String(tpl.description || tpl.name).replace(/\s+/g, ' '))}\n---\n\n${tpl.skillContent}\n\n---\n\n${tpl.soulContent}\n`;
 }
@@ -1900,14 +1948,14 @@ function installedSkillIds() {
   return [...ids];
 }
 
-// GET /api/agents/installed — skills found for Claude Code and Codex
+// GET /api/agents/installed — skills found for Claude Code, Codex and Grok
 app.get('/api/agents/installed', (req, res) => {
   res.json({ installed: installedSkillIds() });
 });
 
 // The files the dashboard writes for one agent and one assistant
 function skillFiles(tpl, cli) {
-  return { 'SKILL.md': cli === 'codex' ? codexSkillFile(tpl) : tpl.skillContent, 'SOUL.md': tpl.soulContent };
+  return { 'SKILL.md': cli === 'claude' ? tpl.skillContent : codexSkillFile(tpl), 'SOUL.md': tpl.soulContent };
 }
 
 const sameText = (a, b) => String(a).replace(/\r\n/g, '\n') === String(b).replace(/\r\n/g, '\n');
@@ -1954,7 +2002,7 @@ app.post('/api/agents/install', (req, res) => {
       dir: path.join(homes[0].dir, id),
       slashCommand: tpl.slashCommand,
       installedFor: homes.map(h => CLI_NAMES[h.cli]),
-      // How to call the agent in the default assistant: /name in Claude Code, $name in Codex
+      // How to call the agent in the default assistant: /name in Claude Code and Grok, $name in Codex
       invoke: defaultCli() === 'codex' ? '$' + id : tpl.slashCommand,
     });
   } catch (e) {
@@ -1994,7 +2042,7 @@ app.delete('/api/agents/uninstall/:id', (req, res) => {
 // POST /api/agents/launch/:id — open the default assistant in the skill's folder
 app.post('/api/agents/launch/:id', (req, res) => {
   if (!/^[\w-]+$/.test(req.params.id)) return res.status(400).json({ error: 'bad_id' });
-  const own = path.join(defaultCli() === 'codex' ? CODEX_SKILLS_DIR : CLAUDE_SKILLS_DIR, req.params.id);
+  const own = path.join({ claude: CLAUDE_SKILLS_DIR, codex: CODEX_SKILLS_DIR, grok: GROK_SKILLS_DIR }[defaultCli()], req.params.id);
   const dir = existsSync(own) ? own : skillHomes().map(h => path.join(h.dir, req.params.id)).find(d => existsSync(d));
   if (!dir) return res.status(404).json({ error: 'not_installed' });
   openClaudeTerminal(dir);
@@ -2200,26 +2248,28 @@ function selectProvider(agentId) {
 
   const anthropicOk = anthropicAvailable();
 
-  // Codex as the default assistant takes the place of Claude Code. Agents that need the
+  // Codex or Grok as the default assistant takes the place of Claude Code. Agents that need the
   // dashboard's own tools (posting, image generation) still go through an API key.
-  const useCodex = defaultCli() === 'codex' && anthropicMode() === 'cli' && !SUBPROCESS_EXCLUDED_AGENTS.has(agentId);
+  const cli = defaultCli();
+  const useOtherCli = cli !== 'claude' && anthropicMode() === 'cli' && !SUBPROCESS_EXCLUDED_AGENTS.has(agentId);
+  const cliRoute = cli === 'grok' ? grokRoute : codexRoute;
 
   if (tier === 'light') {
     if (cfg.googleApiKey)    return { provider: 'google',    model: 'models/gemini-3.7-flash',  useTools: false, tier };
     if (cfg.groqApiKey)      return { provider: 'groq',      model: 'openai/gpt-oss-120b',      useTools: false, tier };
-    if (useCodex)            return codexRoute(tier);
+    if (useOtherCli)         return cliRoute(tier);
     if (anthropicOk)         return { provider: 'anthropic', model: claudeModel(tier), useTools: false, tier };
   }
   if (tier === 'medium') {
     if (cfg.googleApiKey)    return { provider: 'google',    model: 'models/gemini-3.7-flash',  useTools: true, tier };
-    if (useCodex)            return codexRoute(tier);
+    if (useOtherCli)         return cliRoute(tier);
     if (anthropicOk)         return { provider: 'anthropic', model: claudeModel(tier), useTools: true, tier };
   }
   if (tier === 'heavy') {
     // Agents where a missed defect costs real time get the "review" model; the rest of the heavy tier gets the "heavy" one.
     const OPUS_AGENTS = new Set(['bug-detective', 'code-reviewer']);
     const model = claudeModel(OPUS_AGENTS.has(agentId) ? 'review' : 'heavy');
-    if (useCodex)            return codexRoute(tier);
+    if (useOtherCli)         return cliRoute(tier);
     if (anthropicOk)         return { provider: 'anthropic', model, useTools: true, tier };
   }
   return null;
@@ -2387,7 +2437,9 @@ async function runClaudeSubprocessJob(job, tpl, project) {
     : `${soul}\n\n---\n\n${skill}\n\n---\n\nProject: ${project.name}\nProject Directory: ${project.dir}`;
 
   const isCodex = job.provider === 'codex';
-  const cliName = isCodex ? 'Codex' : 'Claude';
+  const isGrok = job.provider === 'grok';
+  const cliName = isCodex ? 'Codex' : isGrok ? 'Grok' : 'Claude';
+  const fullAccess = !!loadStreamlineConfig().skipPermissions;
   const prompt = `${context}\n\n---\n\nComplete the task fully and autonomously. Use your built-in file tools to save all outputs as files in the project directory. Do not ask clarifying questions.\n\nTask: ${job.task}`;
 
   const startTime = Date.now();
@@ -2395,13 +2447,16 @@ async function runClaudeSubprocessJob(job, tpl, project) {
   return new Promise((resolve) => {
     // Use stdin piping instead of -p argument to avoid Windows 8191-char command line limit
     // Codex runs sandboxed to the project folder; its tier decides how hard it thinks.
-    const proc = spawn(isCodex ? 'codex' : 'claude', isCodex ? [
+    const proc = spawn(isCodex ? 'codex' : isGrok ? 'grok' : 'claude', isCodex ? [
       'exec', '--skip-git-repo-check', '-s', 'workspace-write', ...codexModelArgs(job.tier), '-',
+    ] : isGrok ? [
+      // Same rule as Claude Code below. `-p` comes last and takes the prompt from stdin.
+      ...(fullAccess ? ['--always-approve'] : ['--permission-mode', 'acceptEdits']), '-p',
     ] : [
       '-p', '-',
       // Default: the agent may create and edit files in the project folder, nothing else.
       // "Full access" in Settings lets it also run commands without asking.
-      ...(loadStreamlineConfig().skipPermissions ? ['--dangerously-skip-permissions'] : ['--permission-mode', 'acceptEdits']),
+      ...(fullAccess ? ['--dangerously-skip-permissions'] : ['--permission-mode', 'acceptEdits']),
       '--model', job.model,
     ], {
       cwd: project.dir,
@@ -2427,6 +2482,12 @@ async function runClaudeSubprocessJob(job, tpl, project) {
       // Claude CLI writes UI chrome (spinners, tool names) to stderr — skip it
       // Only surface lines that look like real error messages
       const txt = data.toString();
+      if (isGrok) {
+        // Grok names a failure as "Error: ..." and a step it was not allowed to take as "permission required: ..."
+        const lines = txt.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).map(l => l.trim()).filter(l => /^(error:|permission required:)/i.test(l));
+        for (const line of lines) pushJobEvent(job, { type: 'text', content: line + '\n' });
+        return;
+      }
       if (isCodex) {
         // Codex logs its progress and retries to stderr; show only its own final ERROR lines, once each
         const errors = txt.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).filter(l => /^ERROR:/.test(l.trim()));
@@ -2484,7 +2545,7 @@ async function runAgentJob(jobId) {
 
   // Use Claude Code CLI subprocess for Anthropic agents that don't need server-side tools.
   // This eliminates the multi-turn tool loop — Claude handles all file I/O natively.
-  if ((job.provider === 'anthropic' || job.provider === 'codex') && !SUBPROCESS_EXCLUDED_AGENTS.has(job.agentId)) {
+  if (['anthropic', 'codex', 'grok'].includes(job.provider) && !SUBPROCESS_EXCLUDED_AGENTS.has(job.agentId)) {
     await runClaudeSubprocessJob(job, tpl, project);
     return;
   }
@@ -2581,7 +2642,7 @@ app.post('/api/config', (req, res) => {
   if (telegramBotToken !== undefined) cfg.telegramBotToken = clean(telegramBotToken);
   if (body.telegramUnlink === true) { cfg.telegramOwnerId = undefined; cfg.telegramPairCode = newPairCode(); }
 
-  if (body.defaultCli !== undefined) cfg.defaultCli = body.defaultCli === 'codex' ? 'codex' : 'claude';
+  if (body.defaultCli !== undefined) cfg.defaultCli = knownCli(body.defaultCli);
   if (body.skipPermissions !== undefined) cfg.skipPermissions = body.skipPermissions === true ? true : undefined;
   if (body.shareProjectsOnNetwork !== undefined) cfg.shareProjectsOnNetwork = body.shareProjectsOnNetwork === true ? true : undefined;
   if (body.remoteAccess !== undefined) cfg.remoteAccess = body.remoteAccess === true ? true : undefined;

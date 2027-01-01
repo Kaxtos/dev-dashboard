@@ -2,13 +2,19 @@ import { useEffect, useState } from 'react'
 
 // The coding assistant the dashboard opens by default, chosen in Setup.
 export interface Assistant {
-  id: 'claude' | 'codex'
-  name: string            // "Claude Code" or "Codex"
+  id: 'claude' | 'codex' | 'grok'
+  name: string            // "Claude Code", "Codex" or "Grok"
   short: string           // label for small buttons
   instructionFile: string // CLAUDE.md or AGENTS.md
 }
 
 const FALLBACK: Assistant = { id: 'claude', name: 'Claude Code', short: 'Claude', instructionFile: 'CLAUDE.md' }
+
+const KNOWN: Record<Assistant['id'], Omit<Assistant, 'id'>> = {
+  claude: { name: 'Claude Code', short: 'Claude', instructionFile: 'CLAUDE.md' },
+  codex: { name: 'Codex', short: 'Codex', instructionFile: 'AGENTS.md' },
+  grok: { name: 'Grok', short: 'Grok', instructionFile: 'AGENTS.md' },
+}
 
 let current: Assistant = FALLBACK
 let loaded = false
@@ -20,12 +26,12 @@ export function refreshAssistant() {
   fetch('/api/config')
     .then(r => r.json())
     .then(c => {
-      const id = c.defaultCli === 'codex' ? 'codex' : 'claude'
+      const id: Assistant['id'] = c.defaultCli === 'codex' || c.defaultCli === 'grok' ? c.defaultCli : 'claude'
       current = {
         id,
-        name: c.assistantName || (id === 'codex' ? 'Codex' : 'Claude Code'),
-        short: id === 'codex' ? 'Codex' : 'Claude',
-        instructionFile: c.instructionFile || (id === 'codex' ? 'AGENTS.md' : 'CLAUDE.md'),
+        name: c.assistantName || KNOWN[id].name,
+        short: KNOWN[id].short,
+        instructionFile: c.instructionFile || KNOWN[id].instructionFile,
       }
       listeners.forEach(fn => fn(current))
     })

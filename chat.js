@@ -1,6 +1,6 @@
 // ─── Project chat ─────────────────────────────────────────────────────────────
 // The chat panel of the Build view: the user types a request, the default assistant
-// (Claude Code or Codex) carries it out in the project folder, and the reply is streamed
+// (Claude Code, Codex or Grok) carries it out in the project folder, and the reply is streamed
 // back as it is written. Each project keeps one conversation, saved in the data folder, and
 // the assistant's own session is resumed on every message so it remembers what came before.
 
@@ -12,12 +12,13 @@ const { killTree } = require('./platform');
 const MAX_MESSAGES = 200;        // per project, oldest dropped first
 const MAX_MESSAGE_CHARS = 20000; // one request from the user
 const SESSION_ID = /^[\w-]{8,80}$/;
+const CLI_NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok' };
 
 function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
   const dir = path.join(dataDir, 'chats');
   mkdirSync(dir, { recursive: true });
 
-  // projectId -> { messages, sessions: { claude, codex }, proc, current, clients:Set, stopped }
+  // projectId -> { messages, sessions: { claude, codex, grok }, proc, current, clients:Set, stopped }
   const chats = new Map();
 
   const fileFor = id => path.join(dir, `${id.replace(/[^\w.-]/g, '_')}.json`);
@@ -134,9 +135,46 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
     }
   }
 
+  // Grok prints one JSON event per line with --output-format streaming-json:
+  //   {"type":"text","data":"..."}   {"type":"tool_call","toolName":"read_file","kind":"read","rawInput":{...}}
+  //   {"type":"end","sessionId":"..."}   {"type":"error","message":"..."}
+  function grokStep(ev, root) {
+    const input = ev.rawInput && typeof ev.rawInput === 'object' ? ev.rawInput : {};
+    const file = ev.locations?.[0]?.path || input.path || input.file_path || input.target_file;
+    const name = String(ev.toolName || '');
+    const kind = String(ev.kind || '');
+    if (kind === 'execute' || name === 'run_terminal_cmd') return { label: `Ran: ${clip(input.command || ev.title)}`, changed: true };
+    if (['edit', 'delete', 'move'].includes(kind) || ['search_replace', 'write', 'hashline_edit'].includes(name)) return { label: file ? `Edited ${shortPath(file, root)}` : 'Edited a file', changed: true };
+    if (kind === 'read' || name === 'read_file') return { label: file ? `Read ${shortPath(file, root)}` : 'Read a file' };
+    if (name === 'web_search') return { label: input.query ? `Searched the web for ${clip(input.query, 60)}` : 'Searched the web' };
+    if (kind === 'fetch' || name === 'web_fetch') return { label: input.url ? `Read ${clip(input.url, 70)}` : 'Read a web page' };
+    if (kind === 'search' || ['grep', 'list_dir', 'glob'].includes(name)) return { label: 'Looked through the project files' };
+    if (name === 'task') return { label: 'Asked a helper agent' };
+    return null;
+  }
+
+  function handleGrokEvent(chat, ev, root) {
+    if (ev.type === 'text' && typeof ev.data === 'string') {
+      addText(chat, ev.data);
+    } else if (ev.type === 'tool_call') {
+      if (ev.toolCallId && chat.seenCalls.has(ev.toolCallId)) return;
+      if (ev.toolCallId) chat.seenCalls.add(ev.toolCallId);
+      const step = grokStep(ev, root);
+      if (step) { addStep(chat, step.label); if (step.changed) chat.changed = true; }
+    } else if (ev.type === 'end') {
+      const id = ev.sessionId || ev.session_id;
+      if (id && SESSION_ID.test(id)) chat.sessions.grok = id;
+    } else if (ev.type === 'error') {
+      chat.failure = clip(ev.message || 'Grok stopped with an error.', 300);
+    }
+  }
+
+  const HANDLERS = { claude: handleClaudeEvent, codex: handleCodexEvent, grok: handleGrokEvent };
+  const currentCli = () => (Object.hasOwn(CLI_NAMES, defaultCli()) ? defaultCli() : 'claude');
+
   function run(projectId, project, chat, text) {
-    const cli = defaultCli() === 'codex' ? 'codex' : 'claude';
-    const cliName = cli === 'codex' ? 'Codex' : 'Claude Code';
+    const cli = currentCli();
+    const cliName = CLI_NAMES[cli];
     const fullAccess = !!getConfig().skipPermissions;
     const session = SESSION_ID.test(chat.sessions[cli] || '') ? chat.sessions[cli] : null;
 
@@ -151,7 +189,13 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
       text,
     ].join('\n');
 
-    const args = cli === 'codex'
+    const args = cli === 'grok'
+      // Edits are allowed, anything else that needs approval is refused, unless Full access is on.
+      // `-p` comes last with no value, so the request is read from stdin.
+      ? ['--output-format', 'streaming-json',
+        ...(fullAccess ? ['--always-approve'] : ['--permission-mode', 'acceptEdits']),
+        ...(session ? ['--resume', session] : []), '-p']
+      : cli === 'codex'
       ? ['exec', ...(session ? ['resume', session] : []), '--json', '--skip-git-repo-check',
         ...(fullAccess ? ['--dangerously-bypass-approvals-and-sandbox'] : session ? ['-c', 'sandbox_mode=workspace-write'] : ['-s', 'workspace-write']), '-']
       : ['-p', '-', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
@@ -160,6 +204,7 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
 
     chat.current = { id: `a-${Date.now()}`, role: 'assistant', assistant: cliName, parts: [], ts: new Date().toISOString() };
     chat.sawDeltas = false; chat.changed = false; chat.failure = null; chat.stopped = false;
+    chat.seenCalls = new Set(); chat.blockedNoted = false;
     emit(chat, { type: 'start', message: chat.current });
 
     const proc = spawn(cli, args, { cwd: project.dir, env: { ...process.env }, windowsHide: true, shell: true });
@@ -178,11 +223,18 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
         if (!line) continue;
         let ev;
         try { ev = JSON.parse(line); } catch { continue; } // not an event: banners, warnings
-        try { (cli === 'codex' ? handleCodexEvent : handleClaudeEvent)(chat, ev, project.dir); }
+        try { HANDLERS[cli](chat, ev, project.dir); }
         catch (err) { console.error('[Chat] Could not read an event:', err.message); }
       }
     });
-    proc.stderr.on('data', data => { stderr = (stderr + data.toString()).slice(-2000); });
+    proc.stderr.on('data', data => {
+      stderr = (stderr + data.toString()).slice(-2000);
+      // Grok reports a step it was not allowed to take on stderr: "permission required: ... was not run"
+      if (cli === 'grok' && !chat.blockedNoted && /permission required:/i.test(stderr)) {
+        chat.blockedNoted = true;
+        addStep(chat, 'Blocked: that step needs "Full access", which is off (see Settings)');
+      }
+    });
 
     const finish = (failure) => {
       if (chat.proc !== proc) return;
@@ -201,7 +253,9 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
     proc.on('close', code => {
       if (chat.failure) return finish(chat.failure);
       if (code !== 0) {
-        const lastLine = stderr.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).pop();
+        const lines = stderr.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        // Grok follows its "Error: ..." line with advice, so the last line is not the reason there
+        const lastLine = (cli === 'grok' && lines.filter(l => /^error:/i.test(l)).pop()) || lines.pop();
         // A session the assistant no longer has: forget it so the next message starts fresh
         if (session && /session|conversation|thread/i.test(lastLine || '')) delete chat.sessions[cli];
         return finish(`${cliName} stopped without an answer${lastLine ? `: ${clip(lastLine, 200)}` : ''}. Open Settings and use "Send a test message" to check the sign-in.`);
@@ -220,12 +274,12 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
   app.get('/api/projects/:id/chat', (req, res) => {
     const project = withProject(req, res); if (!project) return;
     const chat = chatFor(project.id);
-    const cli = defaultCli() === 'codex' ? 'codex' : 'claude';
+    const cli = currentCli();
     res.json({
       messages: chat.messages,
       current: chat.current,
       busy: !!chat.proc,
-      assistant: cli === 'codex' ? 'Codex' : 'Claude Code',
+      assistant: CLI_NAMES[cli],
       fullAccess: !!getConfig().skipPermissions,
     });
   });

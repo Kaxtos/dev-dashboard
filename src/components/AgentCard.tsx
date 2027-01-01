@@ -35,7 +35,7 @@ interface Props {
 export default function AgentCard({ template, installed, installing, onInstall, onUninstall, onLaunch, projects, assignedProjectIds, onAssignmentChange }: Props) {
   const { name, emoji, color, description, tags, slashCommand } = template
   const assistant = useAssistant()
-  // Claude Code calls a skill as /name, Codex as $name
+  // Claude Code and Grok call a skill as /name, Codex as $name
   const invoke = assistant.id === 'codex' ? `$${template.id}` : slashCommand
   const [showAssign, setShowAssign] = useState(false)
   const popoverRef = useRef<HTMLDivElement>(null)

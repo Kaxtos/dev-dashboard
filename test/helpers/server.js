@@ -21,12 +21,14 @@ function freePort() {
   });
 }
 
-async function startServer() {
+// `prepare(dirs)` runs before the server starts and may return extra environment variables for it.
+async function startServer({ prepare } = {}) {
   const sandbox = mkdtempSync(path.join(os.tmpdir(), 'dev-dashboard-test-'));
   const dirs = { home: path.join(sandbox, 'home'), config: path.join(sandbox, 'config'), data: path.join(sandbox, 'data'), projects: path.join(sandbox, 'projects') };
   Object.values(dirs).forEach(dir => mkdirSync(dir, { recursive: true }));
   // An assistant's folder must exist for agents to have somewhere to be installed
   mkdirSync(path.join(dirs.home, '.claude', 'skills'), { recursive: true });
+  const extraEnv = (prepare && prepare(dirs)) || {};
 
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
@@ -41,6 +43,7 @@ async function startServer() {
       DASHBOARD_CONFIG_DIR: dirs.config,
       DASHBOARD_DATA_DIR: dirs.data,
       DASHBOARD_PROJECTS_DIR: dirs.projects,
+      ...extraEnv,
     },
   });
   let output = '';

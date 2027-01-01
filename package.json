@@ -33,7 +33,7 @@
     "typescript": "^5.0.2",
     "vite": "^6.4.6"
   },
-  "description": "A local dashboard for launching your projects and running Claude Code or Codex agents on them.",
+  "description": "A local dashboard for launching your projects and running Claude Code, Codex or Grok agents on them.",
   "license": "MIT",
   "author": "StreamlineCY",
   "engines": {
