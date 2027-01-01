@@ -2451,7 +2451,9 @@ async function runClaudeSubprocessJob(job, tpl, project) {
       'exec', '--skip-git-repo-check', '-s', 'workspace-write', ...codexModelArgs(job.tier), '-',
     ] : isGrok ? [
       // Same rule as Claude Code below. `-p` comes last and takes the prompt from stdin.
-      ...(fullAccess ? ['--always-approve'] : ['--permission-mode', 'acceptEdits']), '-p',
+      // A single-task Grok run refuses what needs approval, so edits inside the project folder
+      // are allowed by a rule (quoted for the shell).
+      ...(fullAccess ? ['--always-approve'] : ['--permission-mode', 'acceptEdits', '--allow', '"Edit(./**)"']), '-p',
     ] : [
       '-p', '-',
       // Default: the agent may create and edit files in the project folder, nothing else.

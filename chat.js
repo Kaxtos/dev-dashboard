@@ -13,6 +13,10 @@ const MAX_MESSAGES = 200;        // per project, oldest dropped first
 const MAX_MESSAGE_CHARS = 20000; // one request from the user
 const SESSION_ID = /^[\w-]{8,80}$/;
 const CLI_NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok' };
+// What Grok may do when Full access is off: create and edit files inside the project folder.
+// A single-task Grok run refuses every step that needs approval, and its acceptEdits mode does
+// not cover such runs, so the edits are allowed by a rule. The quotes are for the shell.
+const GROK_EDIT_ONLY = ['--permission-mode', 'acceptEdits', '--allow', '"Edit(./**)"'];
 
 function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
   const dir = path.join(dataDir, 'chats');
@@ -143,14 +147,32 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
     const file = ev.locations?.[0]?.path || input.path || input.file_path || input.target_file;
     const name = String(ev.toolName || '');
     const kind = String(ev.kind || '');
-    if (kind === 'execute' || name === 'run_terminal_cmd') return { label: `Ran: ${clip(input.command || ev.title)}`, changed: true };
-    if (['edit', 'delete', 'move'].includes(kind) || ['search_replace', 'write', 'hashline_edit'].includes(name)) return { label: file ? `Edited ${shortPath(file, root)}` : 'Edited a file', changed: true };
+    if (kind === 'execute' || name === 'run_terminal_cmd') {
+      const command = clip(input.command || ev.title);
+      return { label: `Ran: ${command}`, refused: `Did not run: ${command}`, changed: true };
+    }
+    if (['edit', 'delete', 'move'].includes(kind) || ['search_replace', 'write', 'hashline_edit'].includes(name)) {
+      const what = file ? shortPath(file, root) : 'a file';
+      return { label: `Edited ${what}`, refused: `Could not edit ${what}`, changed: true };
+    }
     if (kind === 'read' || name === 'read_file') return { label: file ? `Read ${shortPath(file, root)}` : 'Read a file' };
     if (name === 'web_search') return { label: input.query ? `Searched the web for ${clip(input.query, 60)}` : 'Searched the web' };
     if (kind === 'fetch' || name === 'web_fetch') return { label: input.url ? `Read ${clip(input.url, 70)}` : 'Read a web page' };
     if (kind === 'search' || ['grep', 'list_dir', 'glob'].includes(name)) return { label: 'Looked through the project files' };
     if (name === 'task') return { label: 'Asked a helper agent' };
     return null;
+  }
+
+  // An edit or a command is shown once Grok says how it ended, so a refused step is never
+  // reported as done.
+  function settleGrokStep(chat, step, done) {
+    addStep(chat, done ? step.label : step.refused);
+    if (done) chat.changed = true;
+  }
+  // Steps Grok never reported the end of: done, unless it said a step was refused
+  function flushGrokSteps(chat) {
+    for (const step of chat.pendingSteps.values()) settleGrokStep(chat, step, !chat.blockedNoted);
+    chat.pendingSteps.clear();
   }
 
   function handleGrokEvent(chat, ev, root) {
@@ -160,8 +182,17 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
       if (ev.toolCallId && chat.seenCalls.has(ev.toolCallId)) return;
       if (ev.toolCallId) chat.seenCalls.add(ev.toolCallId);
       const step = grokStep(ev, root);
-      if (step) { addStep(chat, step.label); if (step.changed) chat.changed = true; }
+      if (!step) return;
+      if (step.changed && ev.toolCallId && !['completed', 'failed'].includes(ev.status)) chat.pendingSteps.set(ev.toolCallId, step);
+      else if (step.changed) settleGrokStep(chat, step, ev.status !== 'failed');
+      else addStep(chat, step.label);
+    } else if (ev.type === 'tool_call_update') {
+      const step = chat.pendingSteps.get(ev.toolCallId);
+      if (!step || !['completed', 'failed'].includes(ev.status)) return;
+      chat.pendingSteps.delete(ev.toolCallId);
+      settleGrokStep(chat, step, ev.status === 'completed');
     } else if (ev.type === 'end') {
+      flushGrokSteps(chat);
       const id = ev.sessionId || ev.session_id;
       if (id && SESSION_ID.test(id)) chat.sessions.grok = id;
     } else if (ev.type === 'error') {
@@ -193,7 +224,7 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
       // Edits are allowed, anything else that needs approval is refused, unless Full access is on.
       // `-p` comes last with no value, so the request is read from stdin.
       ? ['--output-format', 'streaming-json',
-        ...(fullAccess ? ['--always-approve'] : ['--permission-mode', 'acceptEdits']),
+        ...(fullAccess ? ['--always-approve'] : GROK_EDIT_ONLY),
         ...(session ? ['--resume', session] : []), '-p']
       : cli === 'codex'
       ? ['exec', ...(session ? ['resume', session] : []), '--json', '--skip-git-repo-check',
@@ -204,7 +235,7 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
 
     chat.current = { id: `a-${Date.now()}`, role: 'assistant', assistant: cliName, parts: [], ts: new Date().toISOString() };
     chat.sawDeltas = false; chat.changed = false; chat.failure = null; chat.stopped = false;
-    chat.seenCalls = new Set(); chat.blockedNoted = false;
+    chat.seenCalls = new Set(); chat.pendingSteps = new Map(); chat.blockedNoted = false;
     emit(chat, { type: 'start', message: chat.current });
 
     const proc = spawn(cli, args, { cwd: project.dir, env: { ...process.env }, windowsHide: true, shell: true });
@@ -251,6 +282,7 @@ function attachChat(app, { getProject, getConfig, defaultCli, dataDir }) {
 
     proc.on('error', err => finish(`${cliName} could not be started (${err.message}). Open Settings and check that it is installed and signed in.`));
     proc.on('close', code => {
+      if (chat.proc === proc && chat.current) flushGrokSteps(chat);
       if (chat.failure) return finish(chat.failure);
       if (code !== 0) {
         const lines = stderr.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);

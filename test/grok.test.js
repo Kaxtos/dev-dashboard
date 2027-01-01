@@ -34,9 +34,14 @@ process.stdin.on('end', () => {
     say({ type: 'text', data: 'I changed ' });
     say({ type: 'text', data: 'the title.' });
     say({ type: 'tool_call', toolCallId: 'call_1', title: 'Edit', kind: 'edit', status: 'in_progress', toolName: 'search_replace', rawInput: { path: path.join(process.cwd(), 'index.html') }, content: [], locations: [] });
-    say({ type: 'tool_call_update', toolCallId: 'call_1', status: 'completed', content: [], locations: [] });
+    // Like Grok, a headless run refuses what needs approval unless a rule or always-approve allows it
+    const always = args.includes('--always-approve');
+    const mayEdit = always || args.includes('Edit(./**)');
+    if (!mayEdit) console.error('permission required: Edit index.html was not run, as a headless run cannot ask for approval');
+    say({ type: 'tool_call_update', toolCallId: 'call_1', status: mayEdit ? 'completed' : 'failed', content: [], locations: [] });
     say({ type: 'tool_call', toolCallId: 'call_2', title: 'Shell', kind: 'execute', status: 'in_progress', toolName: 'run_terminal_cmd', rawInput: { command: 'npm test' }, content: [], locations: [] });
-    if (!args.includes('--always-approve')) console.error('permission required: Bash npm test was not run, as a headless run cannot ask for approval');
+    if (!always) console.error('permission required: Bash npm test was not run, as a headless run cannot ask for approval');
+    say({ type: 'tool_call_update', toolCallId: 'call_2', status: always ? 'completed' : 'failed', content: [], locations: [] });
     say({ type: 'text', data: 'Have a look.' });
     say({ type: 'end', stopReason: 'end_turn', sessionId: '${SESSION}', requestId: 'req_1' });
   } else if (format === 'json') {
@@ -171,7 +176,7 @@ test('the Build chat runs Grok, keeps the request off the command line, and resp
   assert.deepEqual(first.reply.parts.filter(part => !blocked(part)), [
     { type: 'text', text: 'I changed the title.' },
     { type: 'step', label: 'Edited index.html' },
-    { type: 'step', label: 'Ran: npm test' },
+    { type: 'step', label: 'Did not run: npm test' },
     { type: 'text', text: 'Have a look.' },
   ]);
   assert.equal(first.reply.parts.filter(blocked).length, 1, 'the refused step is shown once');
@@ -180,11 +185,12 @@ test('the Build chat runs Grok, keeps the request off the command line, and resp
   assert.ok(!first.call.args.join(' ').includes('title blue'), 'and is not on the command line');
   // realpath: on macOS the temporary folder is reached through a link (/var -> /private/var)
   assert.equal(realpathSync(first.call.cwd), realpathSync(siteDir), 'Grok runs in the project folder');
-  assert.deepEqual(first.call.args, ['--output-format', 'streaming-json', '--permission-mode', 'acceptEdits', '-p']);
+  // Edits inside the project folder are allowed by a rule; nothing else is
+  assert.deepEqual(first.call.args, ['--output-format', 'streaming-json', '--permission-mode', 'acceptEdits', '--allow', 'Edit(./**)', '-p']);
 
   // The second message continues the same Grok session
   const second = await send('Now make it bigger');
-  assert.deepEqual(second.call.args, ['--output-format', 'streaming-json', '--permission-mode', 'acceptEdits', '--resume', SESSION, '-p']);
+  assert.deepEqual(second.call.args, ['--output-format', 'streaming-json', '--permission-mode', 'acceptEdits', '--allow', 'Edit(./**)', '--resume', SESSION, '-p']);
   assert.equal(second.call.prompt, 'Now make it bigger');
 
   // Full access is passed on only when the user has switched it on
@@ -192,7 +198,9 @@ test('the Build chat runs Grok, keeps the request off the command line, and resp
   const third = await send('Run the tests');
   assert.ok(third.call.args.includes('--always-approve'));
   assert.ok(!third.call.args.includes('--permission-mode'));
+  assert.ok(!third.call.args.includes('--allow'));
   assert.ok(!third.reply.parts.some(part => /Blocked/.test(part.label || '')));
+  assert.ok(third.reply.parts.some(part => part.label === 'Ran: npm test'), 'the command is shown as run');
   await setConfig({ skipPermissions: false });
 
   // Starting over forgets the Grok session too
