@@ -1049,6 +1049,9 @@ app.post('/api/projects/:id/launch', (req, res) => {
   proc.stderr && proc.stderr.on('data', captureOutput);
 
   proc.on('exit', () => {
+    // Stopped and launched again already: on macOS and Linux the old process can finish
+    // exiting after the new one has started. The state and ports now belong to the new one.
+    if (runningProjects[project.id] && runningProjects[project.id] !== state) return;
     // Release all ports this project held
     if (project.defaultPort) claimedPorts.delete(project.defaultPort);
     if (state.url) {
@@ -1128,7 +1131,7 @@ app.post('/api/projects/:id/stop', (req, res) => {
 
   if (state) {
     // Launched by us — kill by PID tree
-    killTree(state.pid, () => { delete runningProjects[id]; });
+    killTree(state.pid, () => { if (runningProjects[id] === state) delete runningProjects[id]; });
     return res.json({ stopped: true });
   }
 
@@ -3098,7 +3101,7 @@ function stopProjectById(id, cb) {
   const state = runningProjects[id];
   const external = externalProjects[id];
   if (state) {
-    killTree(state.pid, () => { delete runningProjects[id]; });
+    killTree(state.pid, () => { if (runningProjects[id] === state) delete runningProjects[id]; });
     return cb(null);
   }
   if (external) {
