@@ -31,7 +31,7 @@ On Linux you also need Python, `make` and a C++ compiler (on Debian or Ubuntu:
 the first start.
 
 ```
-git clone <this repo>
+git clone https://github.com/Kaxtos/dev-dashboard.git
 cd dev-dashboard
 npm start
 ```
