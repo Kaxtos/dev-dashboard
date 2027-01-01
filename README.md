@@ -25,7 +25,7 @@ it, and see the page update. You can switch the preview between desktop, tablet 
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 20 or newer, and a Claude or ChatGPT subscription.
+You need [Node.js](https://nodejs.org) 24 or newer, and a Claude or ChatGPT subscription.
 On Linux you also need Python, `make` and a C++ compiler (on Debian or Ubuntu:
 `sudo apt install build-essential python3`), because the built-in terminal is compiled during
 the first start.

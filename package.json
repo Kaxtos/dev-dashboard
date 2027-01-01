@@ -37,7 +37,7 @@
   "license": "MIT",
   "author": "StreamlineCY",
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "overrides": {
     "@cypress/request": "^4.0.1",
