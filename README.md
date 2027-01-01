@@ -1,5 +1,9 @@
 # StreamlineCY Dev Dashboard
 
+[![CI](https://github.com/Kaxtos/dev-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Kaxtos/dev-dashboard/actions/workflows/ci.yml)
+![Node.js 24 or newer](https://img.shields.io/badge/node-%E2%89%A524-339933)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 One page for all your coding projects. Start and stop them with a click, open them in your
 browser, and put an AI coding assistant (Claude Code, Codex or Grok Build) to work on any of them, all
 from a dashboard that runs on your own computer.
@@ -13,7 +17,7 @@ from a dashboard that runs on your own computer.
 - **Your assistant is one click away.** Each card opens Claude Code, Codex or Grok in that project, in a terminal inside the page.
 - **Ready-made agents.** Install a code reviewer, a blog writer, a bug detective and more, then give them tasks.
 - **It uses the subscription you already have.** You sign in to Claude, ChatGPT or Grok yourself. No API key is needed.
-- **Free and local.** Nothing is uploaded. Your projects and settings stay on your computer.
+- **Free, and it runs on your computer.** The dashboard has no account and no server of its own, and it keeps your project list and settings on your machine. Your assistant works as it always does: Claude Code, Codex or Grok sends your requests and the code it reads to its own company. Optional extras (API keys, the Telegram remote) contact their own services when you switch them on.
 
 ## Build view: chat next to your site
 
@@ -127,8 +131,12 @@ run on Windows, macOS and Linux for every push and pull request.
 The dashboard can run commands and edit `.env` files on your computer, and it has no login.
 It listens on `127.0.0.1` only and refuses requests from other websites. The projects it
 launches are also kept to your own computer. Both can be opened up to your local network in
-Settings → Network; leave those switches off on public or shared Wi-Fi. Do not expose the
-dashboard's ports to the internet.
+Settings → Network; leave those switches off on public or shared Wi-Fi.
+
+**Warning:** with "Use the dashboard from my other devices" switched on, anyone who can reach
+the dashboard's port can run commands on your computer, with no password. Use it only on a
+private network you control, such as Tailscale. Never forward the dashboard's ports on your
+router or expose them to the internet.
 
 Found a security problem? See [SECURITY.md](SECURITY.md) for how to report it privately.
 
